@@ -1,0 +1,112 @@
+name: build-windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      exe: ${{ steps.meta.outputs.exe }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          V=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
+          echo "tag=$V" >> "$GITHUB_OUTPUT"
+          echo "exe=multi-droid-$V.exe" >> "$GITHUB_OUTPUT"
+      - name: Install build dependencies
+        run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip unzip
+      - name: Install Rust Windows target and Zig
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet --require-hashes -r tools/dev/zig.txt
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+      - name: Run unit tests and language check
+        run: |
+          cargo test --profile quick -p tinydroid-core -p multi-droid
+          python3 tests/lang.py
+      - name: Build Android system image and Java services
+        run: |
+          bash tools/dev/setup.sh -y
+          bash tools/dev/java.sh
+      - name: Build Windows ZIP and standalone EXE
+        run: |
+          mkdir -p out
+          bash tools/dist-win.sh image out/multi-droid-windows-x86_64.zip
+          unzip -p out/multi-droid-windows-x86_64.zip "multi-droid-windows/${{ steps.meta.outputs.exe }}" > "out/${{ steps.meta.outputs.exe }}"
+          cp LICENSE out/LICENSE.txt
+          cp NOTICE out/NOTICE.txt
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: multi-droid-windows-x86_64
+          path: out/*
+
+  verify-multi-instance:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: multi-droid-windows-x86_64
+          path: dist
+      - name: Unpack and launch 10 simultaneous instances smoke check
+        shell: pwsh
+        run: |
+          tar -xf dist\multi-droid-windows-x86_64.zip
+          $exe = (Get-ChildItem multi-droid-windows\multi-droid-v*.exe | Select-Object -First 1).FullName
+          $procs = @()
+          1..10 | ForEach-Object {
+            $procs += Start-Process -PassThru -FilePath $exe -ArgumentList "--instance $_ --offline --no-stats"
+            Start-Sleep -Milliseconds 700
+          }
+          Start-Sleep -Seconds 6
+          & $exe --list
+          $alive = ($procs | Where-Object { -not $_.HasExited }).Count
+          Write-Host "Alive instances: $alive / 10"
+          $procs | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
+          if ($alive -lt 10) { throw "Expected 10 simultaneous instances, got $alive" }
+
+  release:
+    needs: [build, verify-multi-instance]
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.build.outputs.tag }}
+      EXE: ${{ needs.build.outputs.exe }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: multi-droid-windows-x86_64
+          path: out
+      - name: Publish GitHub Release
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          ## MultiDroid ${TAG} (by bayukrisnaaa)
+
+          Windows multi-instance Android 11 (API 30) compatibility layer — run **2, 10, or more** isolated instances simultaneously.
+
+          ### Downloads
+          - **\`multi-droid-windows-x86_64.zip\`**: complete ready-to-run package (extract all and run \`${EXE}\` or \`MultiDroid-Manager.cmd\`).
+          - **\`${EXE}\`**: standalone executable (for updating an existing folder).
+          - **\`SHA256SUMS.txt\`**: checksums.
+          - **\`openjdk-classes-src.tar.gz\`**: OpenJDK class sources (GPLv2 + Classpath Exception).
+
+          Verified on \`windows-latest\`: 10 simultaneous instances smoke check passed.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+            gh release edit "$TAG" --title "MultiDroid $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          else
+            gh release create "$TAG" out/* --title "MultiDroid $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          fi
