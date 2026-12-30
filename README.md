@@ -2,7 +2,7 @@
 
 **Multi-Instance Android 11 (API 30) Compatibility Layer for Windows** — maintained by **[@bayukrisnaaa](https://github.com/bayukrisnaaa/multi-droid)**.
 
-Run **2, 10, or more** isolated Android instances simultaneously on Windows without a heavy VM or BIOS virtualization (~25–50 MB RAM per instance). Telemetry is disabled by default.
+Run **2, 10, or more** isolated Android instances simultaneously on Windows without a heavy VM or BIOS virtualization. No RAM budget limit or memory packing is enforced by default (full host RAM is reported; pass `--budget MB` to cap if desired). Telemetry is disabled by default.
 
 ## Download & Install (Windows 10/11 64-bit)
 

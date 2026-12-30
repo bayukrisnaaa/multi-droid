@@ -48,6 +48,9 @@ Controls
   F10                  show the frame rate
   Ctrl+V               paste
 
+RAM limit: none by default (memory packing and budget trimming are disabled, and
+full host RAM is reported to apps). Use --budget MB to enforce a limit if needed.
+
 All options: multi-droid.exe --help
 Licences: LICENSE.txt, NOTICE.txt and image\NOTICE.txt
 Android is a trademark of Google LLC. MultiDroid is an independent project.
@@ -103,6 +106,10 @@ Kendali
   Ctrl+R               memutar perangkat
   F10                  menampilkan laju gambar (FPS)
   Ctrl+V               menempel
+
+Batas RAM: tidak ada secara bawaan (pengepakan memori & pemangkasan budget
+dimatikan, dan RAM penuh komputer dilaporkan ke aplikasi). Gunakan --budget MB
+jika ingin membatasi sendiri.
 
 Semua opsi: multi-droid.exe --help
 Lisensi: LICENSE.txt, NOTICE.txt, dan image\NOTICE.txt

@@ -497,7 +497,7 @@ pub fn register(n: &mut Nats) {
     // Caches of pictures are made an eighth or a quarter as large as the most memory there may be: so ordinary apps hear what a small phone says
     // (dalvik.vm.heapgrowthlimit, os.rs). Whoever needs more gets it all the same.
     n.n("freeMemory", |_, _| Ok(4 << 20));
-    n.n("maxMemory", |vm, _| Ok(if vm.ext.fw.game { 512 << 20 } else { (64 << 20).max(vm.heap.used_bytes() as u64 + (8 << 20)) }));
+    n.n("maxMemory", |vm, _| Ok((512u64 << 20).max(vm.heap.used_bytes() as u64 + (8 << 20))));
     n.n("totalMemory", |vm, _| Ok(vm.heap.used_bytes() as u64 + (4 << 20)));
     n.n("availableProcessors", |vm, _| Ok(crate::fw::os::cores(vm) as u64));
     n.n("nativeLoad", |vm, a| {

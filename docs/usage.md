@@ -119,7 +119,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--size WxH`, `--dpi N` | another screen, for example `--size 1080x1920 --dpi 480` |
 | `--locale id-ID` | another language and country than that of the computer |
 | `--565` | 16-bit colours, which takes less memory |
-| `--budget MB` | above this, pages of files are released and unused memory is packed (50) |
+| `--budget MB` | above this, pages of files are released and unused memory is packed (default `0`: unlimited) |
 | `--no-pack` | do not pack memory |
 | `--no-jit` | interpret native code instead of translating it |
 | `--safe-writes` | write caches to the disk as well, and wait for the disk when an app asks for it |

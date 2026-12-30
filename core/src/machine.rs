@@ -7,7 +7,7 @@ use crate::vm::*;
 /// `locale`: languages that its user understands, the best one first, with commas between them; `tz`: see zone.rs; `hours`: Some(true) with 24 of them, None: as the language has it; `sim`: country of the SIM card,
 /// empty without one
 pub struct Config { pub w: i32, pub h: i32, pub dpi: i32, pub rgb565: bool, pub locale: String, pub tz: String, pub hours: Option<bool>, pub sim: String, pub ram_mb: u32, pub cache: String, pub budget_mb: u32, pub net: bool, pub props: Vec<(String, String)> }
-impl Default for Config { fn default() -> Config { Config { w: 720, h: 1280, dpi: 320, rgb565: false, locale: "en-US".into(), tz: "UTC".into(), hours: None, sim: String::new(), ram_mb: 512, cache: String::new(), budget_mb: 50, net: false, props: vec![] } } }
+impl Default for Config { fn default() -> Config { Config { w: 720, h: 1280, dpi: 320, rgb565: false, locale: "en-US".into(), tz: "UTC".into(), hours: None, sim: String::new(), ram_mb: 4096, cache: String::new(), budget_mb: 0, net: false, props: vec![] } } }
 /// The languages of a device from what a computer says. `shown`: those of its windows, the best one first; `counts`: the one whose dates and numbers it has. Who has English windows
 /// in Indonesia speaks English there, and then Indonesian.
 pub fn languages(shown: &[String], counts: &str) -> String {
@@ -142,7 +142,7 @@ impl Keeper {
         // (what an app needed to open lies around when it is open, and until somebody touches it for the first time nobody waits for any of that, not even if a sign turns
         // all the time because it waits for its server)
         let watched = vm.ext.fw.pulse.alone(now) && self.shown != 0 && now > self.shown + OPEN;
-        let round = if watched && b != 0 && own > b + b / 2 { FAR } else { MS * if b != 0 && own + (4 << 10) > b { 125 } else if own + (12 << 10) > b { 250 } else if own + (20 << 10) > b { 1000 } else if own + (28 << 10) > b { 2500 } else if quiet > 0 { if vm.ext.fw.pulse.hand == 0 { 1500 } else { 3000 } } else if own > b / 2 { 6000 } else if untouched && self.shown != 0 && now > self.shown + WAITS { 3000 } else { 0 } };
+        let round = if b == 0 { 0 } else if watched && own > b + b / 2 { FAR } else { MS * if own + (4 << 10) > b { 125 } else if own + (12 << 10) > b { 250 } else if own + (20 << 10) > b { 1000 } else if own + (28 << 10) > b { 2500 } else if quiet > 0 { if vm.ext.fw.pulse.hand == 0 { 1500 } else { 3000 } } else if own > b / 2 { 6000 } else if untouched && self.shown != 0 && now > self.shown + WAITS { 3000 } else { 0 } };
         // Somebody reads: the next touch needs all of that again, and he would wait for a thousand pages or two. What an app has at most it has while something moves
         let reads = quiet > 0 && vm.ext.fw.pulse.hand != 0 && now < vm.ext.fw.pulse.hand + READING;
         // A small app does not have so many pages that anybody would wait for them, and somebody who scrolls for a minute never lets four seconds pass: the hands go round,
@@ -156,7 +156,7 @@ impl Keeper {
         if rest && !reads { self.round += (now - self.step).min(100 * MS); if self.round > (round * 4).clamp(1500 * MS, 10_000 * MS) { (self.work, self.round, self.since) = (0, 0, 0); } }
         // The app comes first: only so much of the time goes into this, a sixteenth as long as there is room, a third when
         // there is none left. At rest nobody waits. What a step took too long the next ones do without.
-        let share = if quiet > 0 { 2 } else if own > b { 3 } else if own + (4 << 10) > b { 8 } else { 16 };
+        let share = if quiet > 0 { 2 } else if b != 0 && own > b { 3 } else if b != 0 && own + (4 << 10) > b { 8 } else { 16 };
         self.credit = (self.credit + ((now - self.step).min(200 * MS) / share) as i64).min(20 * MS as i64);
         self.step = now;
         let many = crate::hands::many();
@@ -180,7 +180,7 @@ impl Keeper {
         // And what has been packed for long gets smaller still, once there is time. That must not take any from what brings memory back at once, so while
         // something moves it has a share of its own, a thirtieth
         let mut more = u64::MAX;
-        if !burst && crate::hands::near() && (quiet > 0 || now > self.squeezed && most >= 3 * MS) {
+        if b != 0 && !burst && crate::hands::near() && (quiet > 0 || now > self.squeezed && most >= 3 * MS) {
             let began = vm.host.now();
             more = vm.ext.files.fs.squeeze(if quiet > 0 { 6 * MS } else { most.min(5 * MS) });
             let took = vm.host.now().saturating_sub(began);
@@ -206,8 +206,8 @@ impl Keeper {
         // Not more than a small part of the time goes into this. What comes between two looks needs some room: on the average
         // it is to be an eighth less than the budget. Above it more of the time is worth it: an app that has just begun touches as much as it can.
         // Something that moves for ever must not keep it all: then it goes now and then, the less often the more of it comes back.
-        let slow = busy && vm.ext.fw.pulse.alone(now) && rss > b - b / 8 && now > self.last + (files.saturating_sub(self.files) / 4 * 2000 * 400).max(3000 * MS);
-        if rss != 0 && (!busy || slow || opens || self.cost.max(2 * MS) < room / 2 || self.over && now > self.last + (self.cost * 25).clamp(250 * MS, 1000 * MS)) && (idle || opens || rss > b - b / 8 && rss > self.mark + SLACK && now > self.last + self.cost * if rss > b { 8 } else { 25 } || files > self.files + EASY && now > self.last + (self.cost * 200).max(1000 * MS)) {
+        let slow = b != 0 && busy && vm.ext.fw.pulse.alone(now) && rss > b - b / 8 && now > self.last + (files.saturating_sub(self.files) / 4 * 2000 * 400).max(3000 * MS);
+        if b != 0 && rss != 0 && (!busy || slow || opens || self.cost.max(2 * MS) < room / 2 || self.over && now > self.last + (self.cost * 25).clamp(250 * MS, 1000 * MS)) && (idle || opens || rss > b - b / 8 && rss > self.mark + SLACK && now > self.last + self.cost * if rss > b { 8 } else { 25 } || files > self.files + EASY && now > self.last + (self.cost * 200).max(1000 * MS)) {
             if self.going.is_none() { self.going = Some(((idle || now > self.deep + 2000 * MS && !busy) && crate::hands::alone(), files, 0)); }
         }
         // At rest, too, a finger can come at any moment: nobody is to wait for this longer than for the packer
@@ -332,8 +332,8 @@ impl Machine {
             ("ro.build.version.sdk", "30"), ("ro.build.version.release", "11"), ("ro.build.version.release_or_codename", "11"), ("ro.build.version.codename", "REL"), ("ro.build.version.all_codenames", "REL"), ("ro.build.version.incremental", "1"), ("ro.build.version.security_patch", "2021-10-01"), ("ro.build.version.preview_sdk", "0"), ("ro.build.version.min_supported_target_sdk", "23"),
             ("ro.product.first_api_level", "30"), ("ro.build.id", "MULTIDROID"), ("ro.build.display.id", "MultiDroid"), ("ro.build.type", "user"), ("ro.build.tags", "release-keys"), ("ro.build.user", "multidroid"), ("ro.build.host", "multidroid"), ("ro.build.date.utc", "1633046400"), ("ro.build.fingerprint", "multidroid/multidroid/multidroid:11/MULTIDROID/1:user/release-keys"),
             ("ro.product.brand", "MultiDroid"), ("ro.product.manufacturer", "MultiDroid"), ("ro.product.model", "MultiDroid"), ("ro.product.name", "multidroid"), ("ro.product.device", "multidroid"), ("ro.product.board", "multidroid"), ("ro.board.platform", "multidroid"), ("ro.hardware", "multidroid"), ("ro.bootloader", "none"), ("ro.serialno", "unknown"),
-            ("tinydroid.net", if c.net { "true" } else { "false" }), ("ro.product.cpu.abi", "arm64-v8a"), ("ro.product.cpu.abilist", "arm64-v8a"), ("ro.product.cpu.abilist64", "arm64-v8a"), ("ro.product.cpu.abilist32", ""), ("ro.config.low_ram", "true"), ("ro.debuggable", "0"), ("ro.secure", "1"), ("ro.opengles.version", "196608"), ("ro.zygote", "none"),
-            /* what an installer writes goes straight into the file */ ("fw.revocable_fd", "true"), ("dalvik.vm.heapsize", "64m"), ("dalvik.vm.heapgrowthlimit", "64m"), ("persist.sys.timezone", &zone), ("persist.sys.locale", locale), ("tinydroid.locales", &locales), ("tinydroid.hours", match c.hours { Some(true) => "24", Some(false) => "12", None => "" }), ("ro.product.locale", locale), ("sys.boot_completed", "1"), ("dev.bootcomplete", "1"), ("init.svc.bootanim", "stopped"), ("debug.force_rtl", "false"), ("persist.debug.new_insets", "2"), ("persist.sys.strictmode.disable", "true"), ("debug.hwui.render_dirty_regions", "true"),
+            ("tinydroid.net", if c.net { "true" } else { "false" }), ("ro.product.cpu.abi", "arm64-v8a"), ("ro.product.cpu.abilist", "arm64-v8a"), ("ro.product.cpu.abilist64", "arm64-v8a"), ("ro.product.cpu.abilist32", ""), ("ro.config.low_ram", "false"), ("ro.debuggable", "0"), ("ro.secure", "1"), ("ro.opengles.version", "196608"), ("ro.zygote", "none"),
+            /* what an installer writes goes straight into the file */ ("fw.revocable_fd", "true"), ("dalvik.vm.heapsize", "512m"), ("dalvik.vm.heapgrowthlimit", "256m"), ("persist.sys.timezone", &zone), ("persist.sys.locale", locale), ("tinydroid.locales", &locales), ("tinydroid.hours", match c.hours { Some(true) => "24", Some(false) => "12", None => "" }), ("ro.product.locale", locale), ("sys.boot_completed", "1"), ("dev.bootcomplete", "1"), ("init.svc.bootanim", "stopped"), ("debug.force_rtl", "false"), ("persist.debug.new_insets", "2"), ("persist.sys.strictmode.disable", "true"), ("debug.hwui.render_dirty_regions", "true"),
         ] { crate::fw::os::set_prop(&mut vm, k, v); }
         for (k, v) in [("ro.sf.lcd_density", c.dpi.to_string()), ("qemu.sf.lcd_density", c.dpi.to_string())] { crate::fw::os::set_prop(&mut vm, k, &v); }
         if let Some(mcc) = MCC.split(' ').find(|m| m[..2] == c.sim).map(|m| &m[2..]) {
@@ -507,6 +507,8 @@ mod tests {
         assert_eq!(l(&["sr-Latn-RS"], "de-DE_phoneb"), "sr-Latn-DE,de-DE");
         assert_eq!((l(&["C"], "C"), l(&["qps-ploc", "tr-TR"], "")), (String::new(), "tr-TR".into()));
         let mut c = Config::default();
+        assert_eq!(c.budget_mb, 0);
+        assert!(c.ram_mb >= 4096);
         c.here("de-AT,de-AT".into(), "+60".into(), None, "fps=30\nzone=Asia/Tokyo\n");
         assert_eq!((c.locale.as_str(), c.tz.as_str()), ("de-AT", "Asia/Tokyo"));
     }

@@ -214,7 +214,7 @@ const HELP: &str = "  --instance ID    run an isolated instance (1-32 letters/di
   --share DIR      a folder of this computer that apps see as /sdcard/Computer
   --sim CC         a SIM card from this country, e.g. id or my, to try apps with (default: no card)
   --adb [PORT]     let adb connect to PORT (default: auto odd port 5555, 5557, ..., 5655); --no-adb: do not
-  --budget MB      give file pages back and pack unused memory above this (default 50)
+  --budget MB      give file pages back and pack unused memory above this (default 0: unlimited)
   --no-pack        never pack memory
   --no-jit         never translate native code of apps, only interpret it (as TINYDROID_JIT=0 does)
   --safe-writes    caches of apps on the disk instead of in memory, and data goes to the disk when an app asks for it
@@ -318,6 +318,10 @@ fn main() {
             s => { o.apk = s.into(); i -= 1; }
         }
     }
+    // unlimited RAM by default: skip memory packing unless --budget MB (> 0) is requested, and report host RAM
+    if o.cfg.budget_mb == 0 { o.nopack = true; }
+    let host_ram_mb = (os::kind().1 >> 20).min(u32::MAX as u64) as u32;
+    if host_ram_mb > 0 { o.cfg.ram_mb = host_ram_mb; }
     // a television lies, and is as big for an app whatever it is made of: 960x540 dp
     if tv {
         if !a.iter().any(|x| x == "--size") { (o.cfg.w, o.cfg.h) = (1920, 1080); }
